@@ -1,0 +1,23 @@
+{
+  "name": "servisebz-desktop",
+  "version": "1.0.0",
+  "description": "ServiseBZ",
+  "main": "main.js",
+  "author": "ServiseBZ",
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "uz.servisebz.market",
+    "productName": "ServiseBZ",
+    "files": ["main.js", "www/**/*"],
+    "win": {
+      "target": ["portable"],
+      "icon": "icon-512.png"
+    },
+    "portable": {
+      "artifactName": "ServiseBZ.exe"
+    }
+  }
+}
