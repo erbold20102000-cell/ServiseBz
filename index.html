@@ -284,11 +284,15 @@ async function saveNick(){
   if(error)return toast('Ошибка: '+error.message);prof.nickname=n;names[me.id]=n;toast('Никнейм сохранён');renderProfile();
 }
 async function toggleP(id,v){await sb.from('products').update({active:v}).eq('id',id);loadProducts()}
-async function setQty(id){
+function setQty(id){
   const p=products.find(x=>String(x.id)===String(id));if(!p)return;
-  const v=prompt('Сколько штук в наличии?',p.quantity);if(v===null)return;
-  const n=Math.max(0,parseInt(v)||0);
-  await sb.from('products').update({quantity:n,active:n>0}).eq('id',id);loadProducts();
+  openSheet(`<h2>Количество в наличии</h2><p class="muted" style="margin-bottom:10px">${esc(p.name)}</p>
+  <input id="q-new" type="number" inputmode="numeric" value="${p.quantity}" />
+  <button onclick="saveQty('${esc(p.id)}')">Сохранить</button><button class="sec" onclick="closeSheet()">Отмена</button>`);
+}
+async function saveQty(id){
+  const n=Math.max(0,parseInt($('q-new').value)||0);
+  await sb.from('products').update({quantity:n,active:n>0}).eq('id',id);closeSheet();loadProducts();
 }
 async function delP(id){
   if(!confirm('Удалить товар?'))return;
