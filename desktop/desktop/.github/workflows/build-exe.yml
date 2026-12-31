@@ -1,0 +1,31 @@
+name: Build EXE
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Подготовка файлов
+        shell: bash
+        run: |
+          mkdir -p desktop/www
+          cp index.html manifest.json icon-192.png icon-512.png apple-touch-icon.png desktop/www/
+          cp icon-512.png desktop/icon-512.png
+
+      - name: Сборка EXE
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win portable --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ServiseBZ-exe
+          path: desktop/dist/ServiseBZ.exe
