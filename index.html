@@ -283,7 +283,7 @@ function renderProfile(){
     <div><h2 style="margin:0">${esc(prof.nickname)}</h2><div class="muted">${esc(prof.email||me.email)}</div></div></div>
     <div class="muted" style="margin-bottom:6px">Никнейм виден всем в маркете</div>
     <input id="nn" value="${esc(prof.nickname)}" maxlength="30" /><button class="sec" onclick="saveNick()">Сменить никнейм</button>
-    ${shop.is_admin?'<button onclick="openAdmin()">⚙️ Админ-панель</button>':''}${isSeller()?'<button onclick="openAdd()">➕ Добавить товар</button><button class="sec" onclick="openImport()">📥 Импорт из Excel / CSV</button>':''}<button class="sec" onclick="logout()" style="margin:0">Выйти</button></div>
+    ${shop.is_admin?'<button onclick="openAdmin()">⚙️ Админ-панель</button>':''}${isSeller()?'<button onclick="openAdd()">➕ Добавить товар</button>':''}${isSeller()||shop.is_admin?'<button class="sec" onclick="openImport()">📥 Импорт из Excel / CSV</button><button class="sec" onclick="openExport()">📤 Экспорт товаров</button>':''}<button class="sec" onclick="logout()" style="margin:0">Выйти</button></div>
     <div class="tabs">${isSeller()?`<div class="tab ${S.ptab==='mine'?'on':''}" onclick="ptab('mine')">Мои товары</div>
     <div class="tab ${S.ptab==='in'?'on':''}" onclick="ptab('in')">Заказы мне${pend?' ('+pend+')':''}</div>`:''}
     <div class="tab ${S.ptab==='out'?'on':''}" onclick="ptab('out')">Я заказал</div></div><div class="card">${body}</div>`;
@@ -409,10 +409,28 @@ async function doImport(){
   const btn=$('imp-btn');btn.disabled=true;btn.textContent='Загружаем…';
   const rows=impRows.map(r=>({seller_id:me.id,name:r.name,category:r.category,price:r.price,wholesale_price:r.wp||null,wholesale_min:r.wp?r.wm:null,quantity:r.quantity,description:r.description,images:[],active:true}));
   for(let i=0;i<rows.length;i+=100){
-    const {error}=await sb.from('products').insert(rows.slice(i,i+100));
+    const {error}=await sb.rpc('shop_import',{items:rows.slice(i,i+100)});
     if(error){showErr('imp-err',error.message);btn.disabled=false;btn.textContent='Импортировать';return}
   }
   closeSheet();toast('✅ Загружено товаров: '+rows.length);loadProducts();
+}
+
+/* ---------- Экспорт ---------- */
+async function openExport(){
+  const {data,error}=await sb.rpc('shop_export');
+  if(error)return toast('Ошибка: '+error.message);
+  if(!data.length)return toast('Нет товаров для экспорта');
+  const table=[['Название','Цена штучная','Цена оптом','Оптом от (шт)','Количество','Категория','Описание'],
+    ...data.map(p=>[p.name,p.price,p.wholesale_price??'',p.wholesale_min??'',p.quantity,p.category??'',p.description??''])];
+  if(!window.Capacitor&&window.XLSX){
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(table),'Товары');
+    return XLSX.writeFile(wb,'tovary.xlsx');
+  }
+  const text=table.map(r=>r.map(v=>String(v).replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+  openSheet(`<h2>Экспорт: ${data.length} товаров</h2><p class="muted">Нажмите «Копировать», откройте Excel или Google Таблицы и вставьте в первую ячейку.</p>
+  <textarea id="exp" readonly rows="8" style="width:100%">${esc(text)}</textarea>
+  <button onclick="$('exp').select();toast(document.execCommand('copy')?'✅ Скопировано':'Выделите текст и скопируйте')">Копировать</button>
+  <button class="sec" onclick="closeSheet()">Закрыть</button>`);
 }
 
 /* ---------- PWA и старт ---------- */
