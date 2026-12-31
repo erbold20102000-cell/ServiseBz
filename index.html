@@ -106,6 +106,8 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('ru-RU')+' UZS';
 const STAT={pending:'В ожидании',done:'Выполнен',cancelled:'Отменён'};
+let shop={is_admin:false,seller:null};
+const isSeller=()=>!!me&&shop.seller===me.id;
 let me=null,prof=null,products=[],names={},inc=[],out=[],chan=null;
 const S={view:'home',homeCat:'',searchCat:'',q:'',ptab:'mine'};
 
@@ -139,7 +141,26 @@ async function loadApp(){
   else if(!p.nickname){await sb.from('profiles').update({nickname:p.full_name||nm}).eq('id',user.id);p.nickname=p.full_name||nm}
   prof=p||{nickname:nm,full_name:nm,email:user.email};names[user.id]=prof.nickname;
   $('auth').classList.add('hidden');$('app').classList.remove('hidden');$('nav').classList.remove('hidden');
+  await loadShop();if(!isSeller())S.ptab='out';
   subscribe();await Promise.all([loadProducts(),loadOrders()]);go('home');
+}
+async function loadShop(){
+  const {data,error}=await sb.rpc('shop_info');
+  if(error)toast('Ошибка ролей: '+error.message);
+  shop=data||{is_admin:false,seller:null};
+}
+async function openAdmin(){
+  const {data,error}=await sb.rpc('admin_list_users');
+  if(error)return toast('Ошибка: '+error.message);
+  openSheet(`<h2>Выбор продавца</h2><p class="muted">Продавец может быть только один.</p>${data.map(u=>`<div class="row"><div class="grow" style="overflow-wrap:anywhere"><b>${esc(u.name)}</b><div class="muted">${esc(u.email)}</div></div>
+  ${u.id===shop.seller?'<span class="st done">Продавец</span>':`<button class="sm" onclick="setSeller('${esc(u.id)}')">Выбрать</button>`}</div>`).join('')}
+  <button class="sec" onclick="closeSheet()">Закрыть</button>`);
+}
+async function setSeller(id){
+  if(!confirm('Сделать этого человека единственным продавцом?'))return;
+  const {error}=await sb.rpc('admin_set_seller',{target:id});
+  if(error)return toast('Ошибка: '+error.message);
+  await loadShop();await loadProducts();closeSheet();toast('✅ Продавец выбран');
 }
 async function loadNames(ids){
   const need=[...new Set(ids)].filter(i=>i&&!names[i]);if(!need.length)return;
@@ -149,7 +170,7 @@ async function loadNames(ids){
 const nick=id=>names[id]||'Продавец';
 async function loadProducts(){
   const {data}=await sb.from('products').select('*').or(`active.eq.true,seller_id.eq.${me.id}`).order('created_at',{ascending:false}).limit(500);
-  products=data||[];await loadNames(products.map(p=>p.seller_id));render();
+  await loadShop();products=(data||[]).filter(p=>p.seller_id===shop.seller);await loadNames(products.map(p=>p.seller_id));render();
 }
 async function loadOrders(){
   const {data}=await sb.from('orders').select('*').or(`seller_id.eq.${me.id},buyer_id.eq.${me.id}`).order('created_at',{ascending:false});
@@ -181,7 +202,7 @@ function chips(el,cur,fn){
 function card(p){
   const img=p.images&&p.images[0];
   return `<div class="pc" onclick="openProduct('${esc(p.id)}')"><div class="ph">${img?`<img src="${esc(img)}" loading="lazy">`:'📦'}</div>
-  <div class="pi"><div class="pn">${esc(p.name)}</div><div class="pr">${fmt(p.price)}</div>${p.wholesale_price?`<div class="ps" style="color:#0f766e">Оптом от ${p.wholesale_min} шт: ${fmt(p.wholesale_price)}</div>`:''}<div class="ps">${esc(nick(p.seller_id))}</div></div></div>`;
+  <div class="pi"><div class="pn">${esc(p.name)}</div><div class="pr">${fmt(p.price)}</div>${isSeller()&&p.wholesale_price?`<div class="ps" style="color:#0f766e">Оптом от ${p.wholesale_min} шт: ${fmt(p.wholesale_price)}</div>`:''}<div class="ps">${esc(nick(p.seller_id))}</div></div></div>`;
 }
 function grid(list){return list.length?`<div class="grid">${list.map(card).join('')}</div>`:'<div class="empty">Ничего не найдено</div>'}
 function renderHome(){
@@ -205,7 +226,7 @@ function openProduct(id){
   const p=products.find(x=>String(x.id)===String(id));if(!p)return;qty=1;curP=p;
   const mine=p.seller_id===me.id,stock=p.quantity;
   openSheet(`${p.images&&p.images.length?`<div class="strip">${p.images.map(u=>`<img src="${esc(u)}">`).join('')}</div>`:''}
-  <h2>${esc(p.name)}</h2><div class="pr" style="font-size:20px;margin-bottom:2px">${fmt(p.price)} <span class="muted">· цена штучная</span></div>${p.wholesale_price?`<div style="margin-bottom:6px;color:#0f766e;font-weight:600">Цена оптом: ${fmt(p.wholesale_price)} за каждую, если взять от ${p.wholesale_min} шт</div>`:'<div style="margin-bottom:6px"></div>'}
+  <h2>${esc(p.name)}</h2><div class="pr" style="font-size:20px;margin-bottom:2px">${fmt(p.price)} <span class="muted">· цена штучная</span></div>${isSeller()&&p.wholesale_price?`<div style="margin-bottom:6px;color:#0f766e;font-weight:600">Цена оптом: ${fmt(p.wholesale_price)} за каждую, если взять от ${p.wholesale_min} шт</div>`:'<div style="margin-bottom:6px"></div>'}
   <p class="muted">${esc(p.category||'')} • Продавец: <b>${esc(nick(p.seller_id))}</b> • В наличии: ${stock??'—'}</p>
   <p style="margin:12px 0;white-space:pre-wrap">${esc(p.description||'Без описания')}</p>
   ${mine?'<p class="muted">Это ваш товар</p>':`
@@ -217,7 +238,7 @@ function openProduct(id){
   updTot();
 }
 let curP=null;
-const unitPrice=(p,q)=>(p.wholesale_price&&p.wholesale_min&&q>=p.wholesale_min)?p.wholesale_price:p.price;
+const unitPrice=(p,q)=>p.price;
 function updTot(){
   const e=$('tot');if(!e||!curP)return;const u=unitPrice(curP,qty);
   e.innerHTML=`${fmt(u)} × ${qty} = ${fmt(u*qty)}${u!==curP.price?' <span class="st done">цена оптом</span>':''}`;
@@ -262,9 +283,9 @@ function renderProfile(){
     <div><h2 style="margin:0">${esc(prof.nickname)}</h2><div class="muted">${esc(prof.email||me.email)}</div></div></div>
     <div class="muted" style="margin-bottom:6px">Никнейм виден всем в маркете</div>
     <input id="nn" value="${esc(prof.nickname)}" maxlength="30" /><button class="sec" onclick="saveNick()">Сменить никнейм</button>
-    <button onclick="openAdd()">➕ Добавить товар</button><button class="sec" onclick="openImport()">📥 Импорт из Excel / CSV</button><button class="sec" onclick="logout()" style="margin:0">Выйти</button></div>
-    <div class="tabs"><div class="tab ${S.ptab==='mine'?'on':''}" onclick="ptab('mine')">Мои товары</div>
-    <div class="tab ${S.ptab==='in'?'on':''}" onclick="ptab('in')">Заказы мне${pend?' ('+pend+')':''}</div>
+    ${shop.is_admin?'<button onclick="openAdmin()">⚙️ Админ-панель</button>':''}${isSeller()?'<button onclick="openAdd()">➕ Добавить товар</button><button class="sec" onclick="openImport()">📥 Импорт из Excel / CSV</button>':''}<button class="sec" onclick="logout()" style="margin:0">Выйти</button></div>
+    <div class="tabs">${isSeller()?`<div class="tab ${S.ptab==='mine'?'on':''}" onclick="ptab('mine')">Мои товары</div>
+    <div class="tab ${S.ptab==='in'?'on':''}" onclick="ptab('in')">Заказы мне${pend?' ('+pend+')':''}</div>`:''}
     <div class="tab ${S.ptab==='out'?'on':''}" onclick="ptab('out')">Я заказал</div></div><div class="card">${body}</div>`;
 }
 const ptab=t=>{S.ptab=t;renderProfile()};
