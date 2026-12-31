@@ -169,7 +169,8 @@ async function loadNames(ids){
 }
 const nick=id=>names[id]||'Продавец';
 async function loadProducts(){
-  const {data}=await sb.from('products').select('*').or(`active.eq.true,seller_id.eq.${me.id}`).order('created_at',{ascending:false}).limit(500);
+  const data=[];
+  for(let i=0;;i+=1000){const {data:d}=await sb.from('products').select('*').or(`active.eq.true,seller_id.eq.${me.id}`).order('created_at',{ascending:false}).order('id').range(i,i+999);data.push(...(d||[]));if(!d||d.length<1000)break}
   await loadShop();products=(data||[]).filter(p=>p.seller_id===shop.seller);await loadNames(products.map(p=>p.seller_id));render();
 }
 async function loadOrders(){
@@ -395,10 +396,10 @@ async function readImport(inp){
         price:num(get(r,['цена','цена за штуку','штучная цена','цена штучная','цена (шт)','price','narx','цена uzs','цена, uzs'])),
         wp:num(get(r,['оптовая цена','цена оптом','опт цена','опт','wholesale','wholesale_price','ulgurji narx'])),
         wm:parseInt(get(r,['оптом от (шт)','оптом от','оптом от шт','опт от (шт)','опт от','опт от шт','от скольки','минимум для опта','wholesale_min']))||0,
-        quantity:parseInt(get(r,['количество','кол-во','остаток','qty','quantity','soni']))||1,
+        quantity:(v=>String(v).trim()===''?1:parseInt(v)||0)(get(r,['количество','кол-во','остаток','qty','quantity','soni'])),
         category:CATS.find(x=>x.toLowerCase()===c.toLowerCase())||'Другое',
         description:String(get(r,['описание','description','izoh'])).trim()};
-    }).map(r=>{if(r.wp&&(!r.wm||r.wm<2))r.wm=10;if(!r.wp||r.wp>=r.price){r.wp=0;r.wm=0}return r}).filter(r=>r.name).slice(0,1000);
+    }).map(r=>{if(r.wp&&(!r.wm||r.wm<2))r.wm=10;if(!r.wp||r.wp>=r.price){r.wp=0;r.wm=0}return r}).filter(r=>r.name).slice(0,5000);
     if(!impRows.length)return $('imp-info').textContent='Товары не найдены. Проверьте названия колонок в первой строке.';
     $('imp-info').innerHTML=`Найдено товаров: <b>${impRows.length}</b><br>${impRows.slice(0,5).map(r=>esc(r.name)+' — '+fmt(r.price)+(r.wp?' (оптом '+fmt(r.wp)+' от '+r.wm+' шт)':'')).join('<br>')}${impRows.length>5?'<br>…':''}`;
     $('imp-btn').classList.remove('hidden');
@@ -417,8 +418,8 @@ async function doImport(){
 
 /* ---------- Экспорт ---------- */
 async function openExport(){
-  const {data,error}=await sb.rpc('shop_export');
-  if(error)return toast('Ошибка: '+error.message);
+  const data=[];
+  for(let i=0;;i+=1000){const {data:d,error}=await sb.rpc('shop_export').order('id').range(i,i+999);if(error)return toast('Ошибка: '+error.message);data.push(...d);if(d.length<1000)break}
   if(!data.length)return toast('Нет товаров для экспорта');
   const table=[['Название','Цена штучная','Цена оптом','Оптом от (шт)','Количество','Категория','Описание'],
     ...data.map(p=>[p.name,p.price,p.wholesale_price??'',p.wholesale_min??'',p.quantity,p.category??'',p.description??''])];
